@@ -1,0 +1,23 @@
+name: HandTracking
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  HandTracking:
+    type: application
+    platform: iOS
+    sources: [HandTracking]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.handtracking
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: ハンド
+        INFOPLIST_KEY_NSCameraUsageDescription: 手の動きを追跡するためにカメラを使います。映像は端末の中だけで処理されます。
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"

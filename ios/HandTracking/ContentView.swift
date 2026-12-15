@@ -1,0 +1,106 @@
+import SwiftUI
+
+private let handColors: [Color] = [Color(red: 0.18, green: 0.95, blue: 0.77), Color(red: 1, green: 0.36, blue: 0.54)]
+private let tipIndices: Set<Int> = [4, 8, 12, 16, 20]
+
+struct ContentView: View {
+    @StateObject private var tracker = HandTracker()
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            CameraPreview(session: tracker.session)
+                .ignoresSafeArea()
+            GeometryReader { geo in
+                Canvas { ctx, size in
+                    for hand in tracker.hands {
+                        let color = handColors[hand.id % handColors.count]
+                        let pts = hand.points.map { $0.map { map($0, imageSize: tracker.imageSize, viewSize: size) } }
+                        var path = Path()
+                        for (a, b) in handConnections {
+                            if let p = pts[a], let q = pts[b] { path.move(to: p); path.addLine(to: q) }
+                        }
+                        ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        for (k, p) in pts.enumerated() {
+                            guard let p else { continue }
+                            let r: CGFloat = tipIndices.contains(k) ? 7 : 4.5
+                            ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)),
+                                     with: .color(tipIndices.contains(k) ? .white : color))
+                        }
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+            }
+            .ignoresSafeArea()
+
+            VStack {
+                HStack {
+                    Text("ハンドトラッキング").font(.headline.weight(.heavy))
+                    Spacer()
+                    Text("\(tracker.fps) fps").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 12)
+
+                HStack(spacing: 8) {
+                    if tracker.hands.isEmpty {
+                        tag("手が見つかりません", color: .gray)
+                    }
+                    ForEach(tracker.hands) { hand in
+                        tag(label(hand), color: handColors[hand.id % handColors.count])
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+
+                Spacer()
+
+                if let msg = tracker.errorMessage {
+                    Text(msg).font(.callout).padding(12)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .padding(.horizontal, 12)
+                }
+
+                Button {
+                    tracker.flipCamera()
+                } label: {
+                    Label("カメラ切替", systemImage: "arrow.triangle.2.circlepath.camera")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(handColors[0])
+                .foregroundStyle(.black)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+            }
+        }
+        .onAppear { tracker.start() }
+        .onDisappear { tracker.stop() }
+    }
+
+    private func label(_ hand: TrackedHand) -> String {
+        switch hand.isLeft {
+        case .some(true): return "左手"
+        case .some(false): return "右手"
+        case .none: return "手"
+        }
+    }
+
+    private func tag(_ text: String, color: Color) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 10, height: 10)
+            Text(text).font(.footnote)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(.ultraThinMaterial, in: Capsule())
+    }
+
+    /// Maps a normalized image point onto the view, matching the preview's aspect-fill crop.
+    private func map(_ p: CGPoint, imageSize: CGSize, viewSize: CGSize) -> CGPoint {
+        let scale = max(viewSize.width / imageSize.width, viewSize.height / imageSize.height)
+        let w = imageSize.width * scale, h = imageSize.height * scale
+        return CGPoint(x: p.x * w - (w - viewSize.width) / 2, y: p.y * h - (h - viewSize.height) / 2)
+    }
+}

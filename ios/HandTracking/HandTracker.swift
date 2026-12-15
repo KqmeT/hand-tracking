@@ -1,0 +1,142 @@
+import AVFoundation
+import Vision
+import SwiftUI
+
+/// One detected hand: 21 points in normalized image coordinates (origin top-left, 0...1).
+struct TrackedHand: Identifiable {
+    let id: Int
+    let points: [CGPoint?]
+    let isLeft: Bool?
+}
+
+/// Joint order matches MediaPipe's 21 hand landmarks (wrist, then thumb → little finger, base → tip).
+let handJoints: [VNHumanHandPoseObservation.JointName] = [
+    .wrist,
+    .thumbCMC, .thumbMP, .thumbIP, .thumbTip,
+    .indexMCP, .indexPIP, .indexDIP, .indexTip,
+    .middleMCP, .middlePIP, .middleDIP, .middleTip,
+    .ringMCP, .ringPIP, .ringDIP, .ringTip,
+    .littleMCP, .littlePIP, .littleDIP, .littleTip,
+]
+
+let handConnections: [(Int, Int)] = [
+    (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9), (9, 10), (10, 11), (11, 12),
+    (9, 13), (13, 14), (14, 15), (15, 16), (13, 17), (0, 17), (17, 18), (18, 19), (19, 20),
+]
+
+final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    @Published var hands: [TrackedHand] = []
+    @Published var imageSize: CGSize = CGSize(width: 1080, height: 1920)
+    @Published var fps: Int = 0
+    @Published var usingFront = true
+    @Published var errorMessage: String?
+
+    let session = AVCaptureSession()
+    private let sessionQueue = DispatchQueue(label: "camera.session")
+    private let videoQueue = DispatchQueue(label: "camera.video")
+    private let output = AVCaptureVideoDataOutput()
+    private let request: VNDetectHumanHandPoseRequest = {
+        let r = VNDetectHumanHandPoseRequest()
+        r.maximumHandCount = 2
+        return r
+    }()
+    private var frameCount = 0
+    private var fpsStart = CACurrentMediaTime()
+
+    func start() {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            configure()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { ok in
+                if ok { self.configure() } else { self.fail("カメラの使用が許可されていません。設定アプリで許可してください。") }
+            }
+        default:
+            fail("カメラの使用が許可されていません。設定アプリで許可してください。")
+        }
+    }
+
+    func stop() {
+        sessionQueue.async { self.session.stopRunning() }
+    }
+
+    func flipCamera() {
+        DispatchQueue.main.async { self.usingFront.toggle(); self.hands = [] }
+        configure()
+    }
+
+    private func fail(_ message: String) {
+        DispatchQueue.main.async { self.errorMessage = message }
+    }
+
+    private func configure() {
+        sessionQueue.async {
+            let front = DispatchQueue.main.sync { self.usingFront }
+            self.session.beginConfiguration()
+            self.session.sessionPreset = .hd1280x720
+            self.session.inputs.forEach { self.session.removeInput($0) }
+            guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: front ? .front : .back),
+                  let input = try? AVCaptureDeviceInput(device: device),
+                  self.session.canAddInput(input) else {
+                self.session.commitConfiguration()
+                self.fail("カメラを開けませんでした。")
+                return
+            }
+            self.session.addInput(input)
+            if !self.session.outputs.contains(self.output), self.session.canAddOutput(self.output) {
+                self.output.alwaysDiscardsLateVideoFrames = true
+                self.output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
+                self.output.setSampleBufferDelegate(self, queue: self.videoQueue)
+                self.session.addOutput(self.output)
+            }
+            // Deliver upright, preview-matching frames so Vision points map straight onto the screen.
+            if let connection = self.output.connection(with: .video) {
+                if connection.isVideoOrientationSupported { connection.videoOrientation = .portrait }
+                if connection.isVideoMirroringSupported { connection.isVideoMirrored = front }
+            }
+            self.session.commitConfiguration()
+            if !self.session.isRunning { self.session.startRunning() }
+        }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let size = CGSize(width: CVPixelBufferGetWidth(pixelBuffer), height: CVPixelBufferGetHeight(pixelBuffer))
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
+        var found: [TrackedHand] = []
+        do {
+            try handler.perform([request])
+            for (i, obs) in (request.results ?? []).enumerated() {
+                let all = try obs.recognizedPoints(.all)
+                let pts: [CGPoint?] = handJoints.map { name in
+                    guard let p = all[name], p.confidence > 0.3 else { return nil }
+                    return CGPoint(x: p.location.x, y: 1 - p.location.y) // Vision is bottom-left origin
+                }
+                var left: Bool? = nil
+                if #available(iOS 15.0, *) {
+                    switch obs.chirality {
+                    case .left: left = true
+                    case .right: left = false
+                    default: left = nil
+                    }
+                }
+                found.append(TrackedHand(id: i, points: pts, isLeft: left))
+            }
+        } catch {
+            return
+        }
+        frameCount += 1
+        let now = CACurrentMediaTime()
+        var newFps: Int? = nil
+        if now - fpsStart >= 1 {
+            newFps = Int(Double(frameCount) / (now - fpsStart))
+            frameCount = 0
+            fpsStart = now
+        }
+        DispatchQueue.main.async {
+            self.hands = found
+            self.imageSize = size
+            if let f = newFps { self.fps = f }
+        }
+    }
+}

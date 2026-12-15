@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ハンドトラッキング</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ハンド">
+<meta name="theme-color" content="#0c0f14">
+<meta name="claude:search" content="スマホのカメラで手の骨格をリアルタイムに推定して映像に重ねて表示するハンドトラッキングの試作アプリ。指の関節21点を両手分検出し、前後カメラの切り替えができる。カメラが使えない環境では写真や動画を選んで解析できる。MediaPipe を使った手のランドマーク検出ツール。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0c0f14;--ink:#f2f4f7;--mute:#9aa3b2;--a:#2ef2c4;--b:#ff5c8a;--panel:#161b23}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "M PLUS 1p",system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px}
+h1{margin:0;font-size:20px;font-weight:800;line-height:1.1}
+#st{font-size:13px;color:var(--mute);text-align:end}
+#st b{color:var(--a)}
+main{flex:1;display:flex;flex-direction:column;gap:12px;padding:0 12px 12px;max-width:900px;width:100%;margin:0 auto}
+#stage{position:relative;flex:1;min-height:52vh;background:#000;border-radius:18px;overflow:hidden;display:grid;place-items:center}
+#stage video,#stage img,#stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#stage.mirror video,#stage.mirror canvas{transform:scaleX(-1)}
+#intro{position:relative;z-index:2;text-align:center;padding:24px;max-width:420px}
+#intro svg{width:120px;height:120px;margin-bottom:8px}
+#intro p{margin:6px 0;color:var(--mute);font-size:15px}
+#hands{display:flex;gap:8px;flex-wrap:wrap;min-height:30px}
+.tag{font-size:13px;padding:4px 10px;border-radius:999px;background:var(--panel)}
+.tag i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:6px;vertical-align:-1px}
+.bar{display:flex;gap:8px;flex-wrap:wrap}
+button,label.btn{font:inherit;font-size:16px;font-weight:700;min-height:48px;padding:0 18px;border-radius:14px;border:0;background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:1 1 140px}
+.go,label.btn.go{background:var(--a);color:#04201a}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,label.btn:focus-within{outline:3px solid var(--a);outline-offset:2px}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+#msg{font-size:14px;color:var(--mute);margin:0}
+#msg.err{color:var(--b)}
+small{color:var(--mute);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>ハンドトラッキング</h1>
+  <div id="st">準備中…</div>
+</header>
+<main>
+  <div id="stage">
+    <video id="v" playsinline muted hidden></video>
+    <img id="im" alt="" hidden>
+    <canvas id="cv"></canvas>
+    <div id="intro">
+      <svg viewBox="0 0 120 120" aria-hidden="true"><g stroke="#2ef2c4" stroke-width="3" fill="none" stroke-linecap="round"><path d="M60 104 44 80 40 54M60 104 62 66 64 30M60 104 74 66 80 36M60 104 84 74 94 50M60 104 50 82 30 70 22 56"/></g><g fill="#ff5c8a"><circle cx="60" cy="104" r="5"/><circle cx="40" cy="54" r="4"/><circle cx="64" cy="30" r="4"/><circle cx="80" cy="36" r="4"/><circle cx="94" cy="50" r="4"/><circle cx="22" cy="56" r="4"/></g></svg>
+      <p>「カメラを開始」を押して、手をカメラに映してください。リアルタイムで骨格を表示します。</p>
+      <p>映像はこの端末の中だけで処理され、外部には送信されません。</p>
+    </div>
+  </div>
+  <div id="hands"></div>
+  <div class="bar">
+    <button id="start" class="go" disabled>カメラを開始</button>
+    <button id="flip" disabled>カメラ切替</button>
+    <label class="btn" id="pick">写真・動画で試す<input id="file" type="file" accept="image/*,video/*"></label>
+  </div>
+  <p id="msg"></p>
+  <small>試作版 · MediaPipe Hand Landmarker を使用</small>
+</main>
+<script type="module">
+{
+const $ = id => document.getElementById(id);
+const v = $('v'), im = $('im'), cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
+const st = $('st'), msg = $('msg'), intro = $('intro'), handsEl = $('hands');
+const COLORS = ['#2ef2c4', '#ff5c8a'];
+const LABEL = {Left: '左手', Right: '右手'};
+const CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+const TIPS = new Set([4,8,12,16,20]);
+let lm = null, mode = null, facing = 'user', stream = null, raf = 0, lastT = -1, fps = 0, fpsT = 0, frames = 0;
+
+const say = (t, err) => { msg.textContent = t; msg.className = err ? 'err' : ''; };
+
+async function load() {
+  try {
+    const base = new URL('./', location.href).href;
+    const mp = await import(base + 'vision_bundle.mjs');
+    const files = await mp.FilesetResolver.forVisionTasks(base + 'wasm');
+    st.textContent = 'モデル読み込み中…';
+    const opts = d => ({baseOptions: {modelAssetPath: base + 'hand_landmarker.task', delegate: d}, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: .5, minHandPresenceConfidence: .5, minTrackingConfidence: .5});
+    try { lm = await mp.HandLandmarker.createFromOptions(files, opts('GPU')); }
+    catch (e) { lm = await mp.HandLandmarker.createFromOptions(files, opts('CPU')); }
+    st.textContent = '準備完了';
+    $('start').disabled = false;
+  } catch (e) {
+    st.textContent = '読み込み失敗';
+    say('手の認識モデルを読み込めませんでした：' + (e && e.message || e), true);
+  }
+}
+
+function fit(w, h) {
+  // canvas matches the source frame; CSS object-fit:contain keeps it aligned with the video/img
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+}
+
+function draw(res, w, h) {
+  ctx.clearRect(0, 0, w, h);
+  const s = Math.max(w, h) / 640;
+  const tags = [];
+  (res.landmarks || []).forEach((pts, i) => {
+    const hd = res.handedness?.[i]?.[0];
+    const c = COLORS[i % 2];
+    ctx.lineWidth = 4 * s; ctx.strokeStyle = c; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const [a, b] of CONN) { ctx.moveTo(pts[a].x * w, pts[a].y * h); ctx.lineTo(pts[b].x * w, pts[b].y * h); }
+    ctx.stroke();
+    pts.forEach((p, k) => {
+      ctx.beginPath();
+      ctx.arc(p.x * w, p.y * h, (TIPS.has(k) ? 7 : 4.5) * s, 0, 7);
+      ctx.fillStyle = TIPS.has(k) ? '#fff' : c; ctx.fill();
+    });
+    // labels refer to the person's own hand; a mirrored front camera shows them as seen in a mirror
+    const name = hd ? (LABEL[hd.categoryName] || hd.categoryName) : '手';
+    tags.push(`<span class="tag"><i style="background:${c}"></i>${name} ${hd ? Math.round(hd.score * 100) + '%' : ''}</span>`);
+  });
+  handsEl.innerHTML = tags.join('') || '<span class="tag">手が見つかりません</span>';
+}
+
+function loop() {
+  if (mode !== 'cam' && mode !== 'vid') return;
+  raf = requestAnimationFrame(loop);
+  if (v.readyState < 2 || v.currentTime === lastT) return;
+  lastT = v.currentTime;
+  fit(v.videoWidth, v.videoHeight);
+  const res = lm.detectForVideo(v, performance.now());
+  draw(res, v.videoWidth, v.videoHeight);
+  frames++;
+  const now = performance.now();
+  if (now - fpsT > 1000) { fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now; st.innerHTML = `<b>${fps}</b> fps`; }
+}
+
+function stopAll() {
+  cancelAnimationFrame(raf);
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  v.pause(); v.removeAttribute('src'); v.srcObject = null; v.hidden = true; im.hidden = true;
+  lastT = -1; mode = null;
+}
+
+async function startCam() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    say('このページではカメラを使えません。httpsで開いたページか、「写真・動画で試す」をお使いください。', true);
+    return;
+  }
+  stopAll();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: facing, width: {ideal: 1280}, height: {ideal: 720}}, audio: false});
+  } catch (e) {
+    say('カメラを開けませんでした（' + (e.name || e) + '）。ブラウザのカメラ許可を確認するか、「写真・動画で試す」をお使いください。', true);
+    return;
+  }
+  intro.hidden = true; say('');
+  stage.classList.toggle('mirror', facing === 'user');
+  v.srcObject = stream; v.hidden = false;
+  await v.play();
+  mode = 'cam'; fpsT = performance.now(); frames = 0;
+  $('start').textContent = '停止'; $('flip').disabled = false;
+  await lm.setOptions({runningMode: 'VIDEO'});
+  loop();
+}
+
+$('start').onclick = () => {
+  if (mode === 'cam') { stopAll(); $('start').textContent = 'カメラを開始'; $('flip').disabled = true; st.textContent = '停止中'; return; }
+  startCam();
+};
+$('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCam(); };
+
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f || !lm) return;
+  stopAll(); $('start').textContent = 'カメラを開始'; $('flip').disabled = true;
+  intro.hidden = true; stage.classList.remove('mirror'); say('');
+  const url = URL.createObjectURL(f);
+  if (f.type.startsWith('video')) {
+    await lm.setOptions({runningMode: 'VIDEO'});
+    v.src = url; v.loop = true; v.hidden = false;
+    await v.play(); mode = 'vid'; fpsT = performance.now(); loop();
+  } else {
+    im.onload = async () => {
+      await lm.setOptions({runningMode: 'IMAGE'});
+      fit(im.naturalWidth, im.naturalHeight);
+      draw(lm.detect(im), im.naturalWidth, im.naturalHeight);
+      st.textContent = '写真を解析しました';
+      await lm.setOptions({runningMode: 'VIDEO'});
+    };
+    im.src = url; im.hidden = false; mode = 'img';
+  }
+  e.target.value = '';
+};
+
+load();
+}
+</script>
+</body>
+</html>
