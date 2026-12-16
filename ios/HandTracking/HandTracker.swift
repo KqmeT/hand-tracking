@@ -138,16 +138,14 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
                     guard let p = all[name], p.confidence > 0.3 else { return nil }
                     return CGPoint(x: p.location.x, y: 1 - p.location.y) // Vision is bottom-left origin
                 }
-                // Vision's chirality does not depend on whether the palm or the back faces the camera,
-                // so it is the signal to use. On device it came back swapped (a left hand seen with the
-                // unmirrored back camera was reported .right). An image of a left hand looks the same to
-                // Vision from the back camera (back of hand) and the mirrored front camera (palm), so the
-                // same swap applies to both cameras. `swapSides` lets the user flip it if it is still wrong.
+                // Vision's chirality does not depend on whether the palm or the back faces the camera.
+                // Checked on device by the user: with the mirrored front camera Vision's answer is swapped,
+                // with the back camera it is right as given. `swapSides` lets the user flip it if needed.
                 var vote = 0.0
                 if #available(iOS 15.0, *) {
                     switch obs.chirality {
-                    case .left: vote = -1
-                    case .right: vote = 1
+                    case .left: vote = mirrored ? -1 : 1
+                    case .right: vote = mirrored ? 1 : -1
                     default: vote = 0
                     }
                 }
