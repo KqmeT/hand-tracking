@@ -19,7 +19,7 @@ struct ContentView: View {
             GeometryReader { geo in
                 Canvas { ctx, size in
                     for hand in tracker.hands {
-                        let color = handColors[hand.id % handColors.count]
+                        let color = color(hand)
                         let pts = hand.points.map { $0.map { map($0, imageSize: tracker.imageSize, viewSize: size) } }
                         var path = Path()
                         for (a, b) in handConnections {
@@ -53,7 +53,7 @@ struct ContentView: View {
                         tag("手が見つかりません", color: .gray)
                     }
                     ForEach(tracker.hands) { hand in
-                        tag(label(hand), color: handColors[hand.id % handColors.count])
+                        tag(label(hand), color: color(hand))
                     }
                     Spacer()
                 }
@@ -104,6 +104,15 @@ struct ContentView: View {
         let mode = StreamMode(rawValue: streamModeRaw) ?? .osc
         tracker.setStreaming(enabled: streamEnabled, host: streamHost.trimmingCharacters(in: .whitespaces),
                              port: UInt16(clamping: streamPort), mode: mode)
+    }
+
+    /// Left hand and right hand always get their own color.
+    private func color(_ hand: TrackedHand) -> Color {
+        switch hand.isLeft {
+        case .some(true): return handColors[0]
+        case .some(false): return handColors[1]
+        case .none: return .white
+        }
     }
 
     private func label(_ hand: TrackedHand) -> String {

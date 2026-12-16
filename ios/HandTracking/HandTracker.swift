@@ -44,6 +44,10 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
     private var streamMode: StreamMode = .osc
     private var streaming = false
     private var frameCount = 0
+    /// Smoothed hands from the last frame (wrist position + left/right score), used to keep labels steady.
+    private var previous: [(id: Int, wrist: CGPoint, score: Double)] = []
+    private var nextID = 0
+    private var mirrored = true
     private var fpsStart = CACurrentMediaTime()
 
     func start() {
@@ -105,6 +109,8 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
             if let connection = self.output.connection(with: .video) {
                 if connection.isVideoOrientationSupported { connection.videoOrientation = .portrait }
                 if connection.isVideoMirroringSupported { connection.isVideoMirrored = front }
+                let isMirrored = connection.isVideoMirroringSupported && front
+                self.videoQueue.async { self.mirrored = isMirrored; self.previous = [] }
             }
             self.session.commitConfiguration()
             if !self.session.isRunning { self.session.startRunning() }
@@ -116,27 +122,55 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
         let size = CGSize(width: CVPixelBufferGetWidth(pixelBuffer), height: CVPixelBufferGetHeight(pixelBuffer))
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
         var found: [TrackedHand] = []
+        var current: [(id: Int, wrist: CGPoint, score: Double)] = []
+        var used = Set<Int>()
         do {
             try handler.perform([request])
-            for (i, obs) in (request.results ?? []).enumerated() {
+            for obs in request.results ?? [] {
                 let all = try obs.recognizedPoints(.all)
                 let pts: [CGPoint?] = handJoints.map { name in
                     guard let p = all[name], p.confidence > 0.3 else { return nil }
                     return CGPoint(x: p.location.x, y: 1 - p.location.y) // Vision is bottom-left origin
                 }
-                var left: Bool? = nil
+                // Vision judges left/right from the picture it is given. The front camera picture is
+                // mirrored (like a mirror), which makes a left hand look like a right hand, so swap it back.
+                var vote = 0.0
                 if #available(iOS 15.0, *) {
                     switch obs.chirality {
-                    case .left: left = true
-                    case .right: left = false
-                    default: left = nil
+                    case .left: vote = mirrored ? -1 : 1
+                    case .right: vote = mirrored ? 1 : -1
+                    default: vote = 0
                     }
                 }
-                found.append(TrackedHand(id: i, points: pts, isLeft: left))
+                let wrist = pts[0] ?? pts.compactMap { $0 }.first ?? .zero
+                // Follow the same hand from frame to frame and average its votes, so one bad frame
+                // does not flip the label.
+                let match = previous
+                    .filter { !used.contains($0.id) }
+                    .min { hypot($0.wrist.x - wrist.x, $0.wrist.y - wrist.y) < hypot($1.wrist.x - wrist.x, $1.wrist.y - wrist.y) }
+                var id: Int
+                var score: Double
+                if let m = match, hypot(m.wrist.x - wrist.x, m.wrist.y - wrist.y) < 0.25 {
+                    id = m.id
+                    score = m.score * 0.8 + vote * 0.2
+                } else {
+                    id = nextID; nextID += 1
+                    score = vote
+                }
+                used.insert(id)
+                current.append((id, wrist, score))
+                let left: Bool? = abs(score) < 0.05 ? nil : score > 0
+                found.append(TrackedHand(id: id, points: pts, isLeft: left))
             }
         } catch {
             return
         }
+        // Two hands can't both be the same side: if they agree, trust the more certain one.
+        if found.count == 2, let a = found[0].isLeft, a == found[1].isLeft {
+            let i = abs(current[0].score) >= abs(current[1].score) ? 1 : 0
+            found[i] = TrackedHand(id: found[i].id, points: found[i].points, isLeft: !a)
+        }
+        previous = current
         if streaming { streamer.send(hands: found, mode: streamMode) }
         frameCount += 1
         let now = CACurrentMediaTime()
