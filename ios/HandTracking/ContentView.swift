@@ -9,6 +9,7 @@ struct ContentView: View {
     @AppStorage("streamHost") private var streamHost = ""
     @AppStorage("streamPort") private var streamPort = 9000
     @AppStorage("streamMode") private var streamModeRaw = StreamMode.osc.rawValue
+    @AppStorage("streamTransport") private var streamTransportRaw = StreamTransport.usb.rawValue
     @State private var showSettings = false
 
     var body: some View {
@@ -82,27 +83,32 @@ struct ContentView: View {
                     Button {
                         showSettings = true
                     } label: {
-                        Label(streamEnabled && !streamHost.isEmpty ? "PCへ送信中" : "PC連携", systemImage: "desktopcomputer")
+                        Label(isSending ? "PCへ送信中" : "PC連携", systemImage: "desktopcomputer")
                             .font(.headline)
                             .frame(maxWidth: .infinity, minHeight: 50)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(streamEnabled && !streamHost.isEmpty ? handColors[1] : Color(white: 0.25))
+                    .tint(isSending ? handColors[1] : Color(white: 0.25))
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
             }
         }
         .sheet(isPresented: $showSettings, onDismiss: applyStreaming) {
-            StreamSettingsView(enabled: $streamEnabled, host: $streamHost, port: $streamPort, modeRaw: $streamModeRaw)
+            StreamSettingsView(enabled: $streamEnabled, transportRaw: $streamTransportRaw, host: $streamHost, port: $streamPort, modeRaw: $streamModeRaw)
         }
         .onAppear { tracker.start(); applyStreaming() }
         .onDisappear { tracker.stop() }
     }
 
+    private var isSending: Bool {
+        streamEnabled && (streamTransportRaw == StreamTransport.usb.rawValue || !streamHost.isEmpty)
+    }
+
     private func applyStreaming() {
         let mode = StreamMode(rawValue: streamModeRaw) ?? .osc
-        tracker.setStreaming(enabled: streamEnabled, host: streamHost.trimmingCharacters(in: .whitespaces),
+        let transport = StreamTransport(rawValue: streamTransportRaw) ?? .usb
+        tracker.setStreaming(enabled: streamEnabled, transport: transport, host: streamHost.trimmingCharacters(in: .whitespaces),
                              port: UInt16(clamping: streamPort), mode: mode)
     }
 

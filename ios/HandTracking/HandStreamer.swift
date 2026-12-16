@@ -16,6 +16,14 @@ enum StreamMode: String, CaseIterable, Identifiable {
     var defaultPort: UInt16 { self == .osc ? 9000 : 39570 }
 }
 
+/// How the packets reach the PC.
+enum StreamTransport: String, CaseIterable, Identifiable {
+    case usb   // cable: PC runs pc/usb_bridge.py
+    case wifi  // UDP to the PC's IP address
+    var id: String { rawValue }
+    var title: String { self == .usb ? "USBケーブル" : "Wi-Fi" }
+}
+
 /// Turns tracked hands into OSC packets.
 ///
 /// Generic OSC, per detected hand (side = "left" or "right"):
@@ -27,15 +35,25 @@ enum StreamMode: String, CaseIterable, Identifiable {
 /// The wrist follows the headset (/VMT/Follow/Unity … "HMD") at arm's length, and each finger
 /// is driven with /VMT/Skeleton/Scalar from its curl, then /VMT/Skeleton/Apply.
 final class HandStreamer {
-    private let sender = OSCSender()
+    private let udp = OSCSender()
+    private let usb = USBServer()
+    private var transport: StreamTransport = .usb
     private var lastSeen: [String: Bool] = [:]
 
-    func update(enabled: Bool, host: String, port: UInt16) {
-        if enabled { sender.configure(host: host, port: port) } else { sender.stop() }
+    /// Only one transport is live at a time.
+    func update(enabled: Bool, transport: StreamTransport, host: String, port: UInt16) {
+        self.transport = transport
+        if enabled && transport == .wifi && !host.isEmpty { udp.configure(host: host, port: port) } else { udp.stop() }
+        if enabled && transport == .usb { usb.start() } else { usb.stop() }
+    }
+
+    var isActive: Bool { transport == .usb ? usb.isRunning : !udp.host.isEmpty }
+
+    private var sender: (Data) -> Void {
+        transport == .usb ? usb.send : udp.send
     }
 
     func send(hands: [TrackedHand], mode: StreamMode) {
-        guard !sender.host.isEmpty else { return }
         var seen: Set<String> = []
         for hand in hands {
             guard let isLeft = hand.isLeft else { continue }
@@ -44,8 +62,8 @@ final class HandStreamer {
             seen.insert(side)
             let curls = fingerCurls(hand.points)
             switch mode {
-            case .osc: sender.send(oscBundle(genericMessages(side: side, hand: hand, curls: curls)))
-            case .vmt: sender.send(oscBundle(vmtMessages(isLeft: isLeft, hand: hand, curls: curls)))
+            case .osc: sender(oscBundle(genericMessages(side: side, hand: hand, curls: curls)))
+            case .vmt: sender(oscBundle(vmtMessages(isLeft: isLeft, hand: hand, curls: curls)))
             }
         }
         for side in ["left", "right"] {
@@ -53,13 +71,13 @@ final class HandStreamer {
             if lastSeen[side] == true && !now {
                 switch mode {
                 case .osc:
-                    sender.send(OSCMessage(address: "/hand/\(side)/present", args: [.i(0)]).data)
+                    sender(OSCMessage(address: "/hand/\(side)/present", args: [.i(0)]).data)
                 case .vmt:
                     // Leave the controller registered but stop moving it; open the hand.
                     let idx: Int32 = side == "left" ? 1 : 2
                     var msgs = (0..<6).map { OSCMessage(address: "/VMT/Skeleton/Scalar", args: [.i(idx), .i(Int32($0)), .f(1), .i(0), .i(0)]) }
                     msgs.append(OSCMessage(address: "/VMT/Skeleton/Apply", args: [.i(idx), .f(0)]))
-                    sender.send(oscBundle(msgs))
+                    sender(oscBundle(msgs))
                 }
             }
             lastSeen[side] = now

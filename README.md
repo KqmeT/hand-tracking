@@ -30,7 +30,20 @@ TestFlight で配布する場合は Apple Developer Program（有料）への登
 
 ## PC連携（iPhoneアプリ → PC）
 
-iPhoneアプリの「PC連携」ボタンから、同じWi-FiのPCへ手のデータを OSC（UDP）で送れます。PCのIPアドレスとポートを入れて「PCへ送信する」をオンにしてください。初回は「ローカルネットワーク」の許可を求められます。
+iPhoneアプリの「PC連携」ボタンから、PCへ手のデータを OSC で送れます。つなぎ方は2通りです。
+
+### USBケーブル（おすすめ）
+
+1. Windows では「Apple Devices」アプリ（Microsoft Store）か iTunes を入れておく（macOS は不要）
+2. iPhone を USB で PC につなぎ、「このコンピュータを信頼」を許可
+3. PC で中継ツールを起動: `python pc/usb_bridge.py`（Windows 用の `usb_bridge.exe` は GitHub Actions の「PC bridge」の成果物からダウンロードできます）
+4. アプリの「PC連携」で「USBケーブル」を選び、「PCへ送信する」をオン
+
+中継ツールは届いたデータを PC 内の 9000 番（OSC / UE 用）と 39570 番（VMT / SteamVR 用）へ自動で振り分けます。
+
+### Wi-Fi
+
+PCのIPアドレスとポートを入れて「PCへ送信する」をオンにしてください。初回は「ローカルネットワーク」の許可を求められます。
 
 ### OSC（Unreal Engine など）・既定ポート 9000
 
