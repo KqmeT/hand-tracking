@@ -27,3 +27,27 @@
 TestFlight で配布する場合は Apple Developer Program（有料）への登録が必要です。
 
 `ios/` を変更すると、GitHub Actions がシミュレータ向けにビルドできるかを自動で確認します。
+
+## PC連携（iPhoneアプリ → PC）
+
+iPhoneアプリの「PC連携」ボタンから、同じWi-FiのPCへ手のデータを OSC（UDP）で送れます。PCのIPアドレスとポートを入れて「PCへ送信する」をオンにしてください。初回は「ローカルネットワーク」の許可を求められます。
+
+### OSC（Unreal Engine など）・既定ポート 9000
+
+| アドレス | 中身 |
+|---|---|
+| `/hand/left/landmarks`, `/hand/right/landmarks` | 21点 × (x, y, z) = 63個の float。x, y は画像左上を原点とした 0〜1、z は現在 0 |
+| `/hand/<left/right>/curl` | 指の曲がり具合 5個（親指〜小指、0 = 伸ばす、1 = 曲げる） |
+| `/hand/<left/right>/present` | 見えている間 1、見失ったとき 0 を1回 |
+
+- 点の順番は MediaPipe と同じ（0 手首、1〜4 親指、5〜8 人差し指、9〜12 中指、13〜16 薬指、17〜20 小指）
+- UE では Plugins の **OSC** を有効にし、Blueprint で `Create OSC Server`（ポート 9000）→ `On OSC Message Received` で受け取れます
+- 受信できているかは `python pc/osc_monitor.py 9000` で確認できます
+
+### SteamVR（Virtual Motion Tracker）・既定ポート 39570
+
+1. PC に [Virtual Motion Tracker](https://github.com/gpsnmeajp/VirtualMotionTracker) を入れて SteamVR を起動
+2. アプリで送信先を「SteamVR（VMT）」にする
+3. 左手は VMT の index 1（左コントローラー・Index 互換）、右手は index 2 として現れ、指の曲げ伸ばしが反映されます
+
+奥行きはまだ推定していないので、手の位置はヘッドセットの前 40cm の平面に追従する簡易版です。
