@@ -5,6 +5,11 @@ private let tipIndices: Set<Int> = [4, 8, 12, 16, 20]
 
 struct ContentView: View {
     @StateObject private var tracker = HandTracker()
+    @AppStorage("streamEnabled") private var streamEnabled = false
+    @AppStorage("streamHost") private var streamHost = ""
+    @AppStorage("streamPort") private var streamPort = 9000
+    @AppStorage("streamMode") private var streamModeRaw = StreamMode.osc.rawValue
+    @State private var showSettings = false
 
     var body: some View {
         ZStack {
@@ -14,7 +19,7 @@ struct ContentView: View {
             GeometryReader { geo in
                 Canvas { ctx, size in
                     for hand in tracker.hands {
-                        let color = handColors[hand.id % handColors.count]
+                        let color = color(hand)
                         let pts = hand.points.map { $0.map { map($0, imageSize: tracker.imageSize, viewSize: size) } }
                         var path = Path()
                         for (a, b) in handConnections {
@@ -48,7 +53,7 @@ struct ContentView: View {
                         tag("手が見つかりません", color: .gray)
                     }
                     ForEach(tracker.hands) { hand in
-                        tag(label(hand), color: handColors[hand.id % handColors.count])
+                        tag(label(hand), color: color(hand))
                     }
                     Spacer()
                 }
@@ -62,22 +67,52 @@ struct ContentView: View {
                         .padding(.horizontal, 12)
                 }
 
-                Button {
-                    tracker.flipCamera()
-                } label: {
-                    Label("カメラ切替", systemImage: "arrow.triangle.2.circlepath.camera")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 50)
+                HStack(spacing: 8) {
+                    Button {
+                        tracker.flipCamera()
+                    } label: {
+                        Label("カメラ切替", systemImage: "arrow.triangle.2.circlepath.camera")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(handColors[0])
+                    .foregroundStyle(.black)
+
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Label(streamEnabled && !streamHost.isEmpty ? "PCへ送信中" : "PC連携", systemImage: "desktopcomputer")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(streamEnabled && !streamHost.isEmpty ? handColors[1] : Color(white: 0.25))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(handColors[0])
-                .foregroundStyle(.black)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
             }
         }
-        .onAppear { tracker.start() }
+        .sheet(isPresented: $showSettings, onDismiss: applyStreaming) {
+            StreamSettingsView(enabled: $streamEnabled, host: $streamHost, port: $streamPort, modeRaw: $streamModeRaw)
+        }
+        .onAppear { tracker.start(); applyStreaming() }
         .onDisappear { tracker.stop() }
+    }
+
+    private func applyStreaming() {
+        let mode = StreamMode(rawValue: streamModeRaw) ?? .osc
+        tracker.setStreaming(enabled: streamEnabled, host: streamHost.trimmingCharacters(in: .whitespaces),
+                             port: UInt16(clamping: streamPort), mode: mode)
+    }
+
+    /// Left hand and right hand always get their own color.
+    private func color(_ hand: TrackedHand) -> Color {
+        switch hand.isLeft {
+        case .some(true): return handColors[0]
+        case .some(false): return handColors[1]
+        case .none: return .white
+        }
     }
 
     private func label(_ hand: TrackedHand) -> String {

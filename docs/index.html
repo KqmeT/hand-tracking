@@ -75,7 +75,9 @@ const $ = id => document.getElementById(id);
 const v = $('v'), im = $('im'), cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
 const st = $('st'), msg = $('msg'), intro = $('intro'), handsEl = $('hands');
 const COLORS = ['#2ef2c4', '#ff5c8a'];
-const LABEL = {Left: '左手', Right: '右手'};
+// MediaPipe names the hand as if the picture were mirrored (selfie). We feed it the camera picture
+// unflipped, so its 'Left' is really the person's right hand and vice versa.
+const LABEL = {Left: '右手', Right: '左手'};
 const CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
 const TIPS = new Set([4,8,12,16,20]);
 let lm = null, mode = null, facing = 'user', stream = null, raf = 0, lastT = -1, fps = 0, fpsT = 0, frames = 0;
@@ -120,7 +122,6 @@ function draw(res, w, h) {
       ctx.arc(p.x * w, p.y * h, (TIPS.has(k) ? 7 : 4.5) * s, 0, 7);
       ctx.fillStyle = TIPS.has(k) ? '#fff' : c; ctx.fill();
     });
-    // labels refer to the person's own hand; a mirrored front camera shows them as seen in a mirror
     const name = hd ? (LABEL[hd.categoryName] || hd.categoryName) : '手';
     tags.push(`<span class="tag"><i style="background:${c}"></i>${name} ${hd ? Math.round(hd.score * 100) + '%' : ''}</span>`);
   });
