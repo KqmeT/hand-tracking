@@ -40,6 +40,9 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
         r.maximumHandCount = 2
         return r
     }()
+    private let streamer = HandStreamer()
+    private var streamMode: StreamMode = .osc
+    private var streaming = false
     private var frameCount = 0
     private var fpsStart = CACurrentMediaTime()
 
@@ -63,6 +66,15 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
     func flipCamera() {
         DispatchQueue.main.async { self.usingFront.toggle(); self.hands = [] }
         configure()
+    }
+
+    /// Sends hand data to a PC over Wi-Fi (OSC / UDP). Pass enabled = false to stop.
+    func setStreaming(enabled: Bool, host: String, port: UInt16, mode: StreamMode) {
+        videoQueue.async {
+            self.streaming = enabled && !host.isEmpty
+            self.streamMode = mode
+            self.streamer.update(enabled: self.streaming, host: host, port: port)
+        }
     }
 
     private func fail(_ message: String) {
@@ -125,6 +137,7 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
         } catch {
             return
         }
+        if streaming { streamer.send(hands: found, mode: streamMode) }
         frameCount += 1
         let now = CACurrentMediaTime()
         var newFps: Int? = nil
