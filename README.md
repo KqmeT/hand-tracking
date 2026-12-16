@@ -28,6 +28,42 @@ TestFlight で配布する場合は Apple Developer Program（有料）への登
 
 `ios/` を変更すると、GitHub Actions がシミュレータ向けにビルドできるかを自動で確認します。
 
+## デスクトップアプリ HandLink（Windows / Mac）
+
+iPhone から届いた手のデータを受け取り、SteamVR（Virtual Motion Tracker 経由）と Unreal Engine（OSC）へ送るアプリです（`pc/hand_link.py`）。
+
+- 受け取り: **USBケーブル**（おすすめ）と **Wi-Fi**（UDP 9100 番）を同時に待ち受けます
+- 画面: 接続の状態、受信回数、両手の骨格、指の曲がり・ピンチの強さを表示
+- SteamVR: 手の位置の調整（距離・動く幅・高さ）、なめらかさ、手の大きさからの奥行き推定、親指と人差し指のピンチでトリガー、左右の入れ替え
+- UE: 届いた OSC をそのまま 9000 番へ転送
+- 設定は自動で保存されます（Windows: `%APPDATA%\HandLink`、Mac: `~/Library/Application Support/HandLink`）
+
+### ダウンロード
+
+GitHub の Actions →「HandLink desktop app」→ 最新の実行 → Artifacts から取れます（`desktop-v0.1.0` のようなタグを付けると Releases にも載ります）。
+
+- Windows: `HandLink-Windows.zip` の `HandLink.exe`。初回は SmartScreen が出るので「詳細情報」→「実行」
+- Mac: `HandLink-Mac-AppleSilicon.zip`（M1 以降）か `HandLink-Mac-Intel.zip`。署名していないので、初回は HandLink.app を右クリック →「開く」
+
+Python で直接動かす場合: `python pc/hand_link.py`（標準ライブラリだけで動きます。Linux では `python3-tk` が必要）
+
+### 使い方
+
+1. Windows では「Apple Devices」アプリ（Microsoft Store）か iTunes を入れておく（USB を使う場合。Mac は不要）
+2. Windows PC に [Virtual Motion Tracker](https://github.com/gpsnmeajp/VirtualMotionTracker) を入れ、SteamVR を起動
+3. HandLink を起動し、iPhone を USB でつなぐ（Wi-Fi の場合は画面に出る IP とポート 9100 を iPhone に入れる）
+4. iPhone アプリの「PC連携」で送信先を **「OSC（UE など）」** にして送信をオン
+5. HandLink に「受信中」と出て、SteamVR に左右のコントローラー（Index 互換）が現れ指が動きます
+
+送信先を「SteamVR（VMT）」にしても動きますが、そのときは iPhone 側で作った動きをそのまま渡すので、HandLink の調整は効きません。
+
+### Mac について
+
+Valve は 2020 年に SteamVR の macOS 対応を終了しており、Mac では SteamVR 自体が動きません。Mac 版 HandLink は次の用途で使えます。
+
+- iPhone を Mac に USB でつなぎ、SteamVR が動いている **Windows PC の IP** を「送り先」に入れて送る
+- Mac 上の Unreal Engine などへ OSC で送る
+
 ## PC連携（iPhoneアプリ → PC）
 
 iPhoneアプリの「PC連携」ボタンから、PCへ手のデータを OSC で送れます。つなぎ方は2通りです。
@@ -36,7 +72,7 @@ iPhoneアプリの「PC連携」ボタンから、PCへ手のデータを OSC �
 
 1. Windows では「Apple Devices」アプリ（Microsoft Store）か iTunes を入れておく（macOS は不要）
 2. iPhone を USB で PC につなぎ、「このコンピュータを信頼」を許可
-3. PC で中継ツールを起動: `python pc/usb_bridge.py`（Windows 用の `usb_bridge.exe` は GitHub Actions の「PC bridge」の成果物からダウンロードできます）
+3. PC で HandLink を起動（画面なしの中継ツール `python pc/usb_bridge.py` も使えます。`usb_bridge.exe` は HandLink の Windows 版 zip に入っています）
 4. アプリの「PC連携」で「USBケーブル」を選び、「PCへ送信する」をオン
 
 中継ツールは届いたデータを PC 内の 9000 番（OSC / UE 用）と 39570 番（VMT / SteamVR 用）へ自動で振り分けます。

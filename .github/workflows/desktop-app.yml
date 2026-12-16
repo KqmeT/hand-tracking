@@ -1,0 +1,67 @@
+name: HandLink desktop app
+
+on:
+  push:
+    paths: ["pc/**", ".github/workflows/desktop-app.yml"]
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: HandLink-Windows
+          - os: macos-latest   # Apple シリコン (arm64)
+            name: HandLink-Mac-AppleSilicon
+          - os: macos-15-intel # Intel
+            name: HandLink-Mac-Intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyinstaller==6.11.1
+      - name: Check (no GUI)
+        run: python -c "import sys; sys.path.insert(0, 'pc'); import handlink_core, hand_link; print('ok')"
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          pyinstaller --noconfirm --onefile --windowed --name HandLink --paths pc pc/hand_link.py
+          pyinstaller --noconfirm --onefile --console --name usb_bridge pc/usb_bridge.py
+          pyinstaller --noconfirm --onefile --console --name osc_monitor pc/osc_monitor.py
+          mkdir out
+          copy dist\HandLink.exe out\
+          copy dist\usb_bridge.exe out\
+          copy dist\osc_monitor.exe out\
+          Compress-Archive -Path out\* -DestinationPath ${{ matrix.name }}.zip
+      - name: Build (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          pyinstaller --noconfirm --windowed --name HandLink --paths pc \
+            --osx-bundle-identifier local.hand.link pc/hand_link.py
+          ditto -c -k --keepParent dist/HandLink.app ${{ matrix.name }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.name }}.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          name: HandLink ${{ github.ref_name }}
