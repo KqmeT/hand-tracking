@@ -2,8 +2,9 @@ name: HandLink desktop app
 
 on:
   push:
-    paths: ["pc/**", ".github/workflows/desktop-app.yml"]
+    branches: ["**"]   # tags だけを書くとブランチへの push で動かなくなるので明示する
     tags: ["desktop-v*"]
+    paths: ["pc/**", ".github/workflows/desktop-app.yml"]
   workflow_dispatch:
 
 permissions:
