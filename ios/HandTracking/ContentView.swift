@@ -10,6 +10,7 @@ struct ContentView: View {
     @AppStorage("streamPort") private var streamPort = 9000
     @AppStorage("streamMode") private var streamModeRaw = StreamMode.osc.rawValue
     @AppStorage("streamTransport") private var streamTransportRaw = StreamTransport.usb.rawValue
+    @AppStorage("swapSides") private var swapSides = false
     @State private var showSettings = false
 
     var body: some View {
@@ -95,7 +96,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showSettings, onDismiss: applyStreaming) {
-            StreamSettingsView(enabled: $streamEnabled, transportRaw: $streamTransportRaw, host: $streamHost, port: $streamPort, modeRaw: $streamModeRaw)
+            StreamSettingsView(swapSides: $swapSides, enabled: $streamEnabled, transportRaw: $streamTransportRaw, host: $streamHost, port: $streamPort, modeRaw: $streamModeRaw)
         }
         .onAppear { tracker.start(); applyStreaming() }
         .onDisappear { tracker.stop() }
@@ -106,6 +107,7 @@ struct ContentView: View {
     }
 
     private func applyStreaming() {
+        tracker.setSwapSides(swapSides)
         let mode = StreamMode(rawValue: streamModeRaw) ?? .osc
         let transport = StreamTransport(rawValue: streamTransportRaw) ?? .usb
         tracker.setStreaming(enabled: streamEnabled, transport: transport, host: streamHost.trimmingCharacters(in: .whitespaces),

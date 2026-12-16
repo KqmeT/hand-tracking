@@ -47,7 +47,8 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
     /// Smoothed hands from the last frame (wrist position + left/right score), used to keep labels steady.
     private var previous: [(id: Int, wrist: CGPoint, score: Double)] = []
     private var nextID = 0
-    private var mirrored = true // front camera frames are mirrored; kept for future use
+    private var mirrored = true // front camera frames are mirrored
+    private var swapSides = false
     private var fpsStart = CACurrentMediaTime()
 
     func start() {
@@ -79,6 +80,11 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
             self.streamMode = mode
             self.streamer.update(enabled: self.streaming, transport: transport, host: host, port: port)
         }
+    }
+
+    /// Manual override for the left/right label (settings screen).
+    func setSwapSides(_ swap: Bool) {
+        videoQueue.async { self.swapSides = swap; self.previous = [] }
     }
 
     private func fail(_ message: String) {
@@ -132,12 +138,20 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
                     guard let p = all[name], p.confidence > 0.3 else { return nil }
                     return CGPoint(x: p.location.x, y: 1 - p.location.y) // Vision is bottom-left origin
                 }
-                // Left or right is judged from the hand's shape, not Vision's chirality (which proved
-                // unreliable on device). Going round from the index-finger base to the little-finger base
-                // turns one way for a left hand and the other way for a right hand, as long as the camera
-                // sees the back of the hand (back camera) or the palm in the mirrored front camera.
-                // Checked against device screenshots: left hand → negative turn (image y points down).
-                let vote = handSideVote(pts)
+                // Vision's chirality does not depend on whether the palm or the back faces the camera,
+                // so it is the signal to use. On device it came back swapped (a left hand seen with the
+                // unmirrored back camera was reported .right). An image of a left hand looks the same to
+                // Vision from the back camera (back of hand) and the mirrored front camera (palm), so the
+                // same swap applies to both cameras. `swapSides` lets the user flip it if it is still wrong.
+                var vote = 0.0
+                if #available(iOS 15.0, *) {
+                    switch obs.chirality {
+                    case .left: vote = -1
+                    case .right: vote = 1
+                    default: vote = 0
+                    }
+                }
+                if swapSides { vote = -vote }
                 let wrist = pts[0] ?? pts.compactMap { $0 }.first ?? .zero
                 // Follow the same hand from frame to frame and average its votes, so one bad frame
                 // does not flip the label.
@@ -184,14 +198,3 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
     }
 }
 
-/// +1 for a left hand, -1 for a right hand, 0 when the hand is edge-on and the shape can't tell.
-func handSideVote(_ pts: [CGPoint?]) -> Double {
-    guard let w = pts[0], let i = pts[5], let l = pts[17] else { return 0 }
-    let a = CGPoint(x: i.x - w.x, y: i.y - w.y)
-    let b = CGPoint(x: l.x - w.x, y: l.y - w.y)
-    let la = hypot(a.x, a.y), lb = hypot(b.x, b.y)
-    guard la > 0, lb > 0 else { return 0 }
-    let sine = Double((a.x * b.y - a.y * b.x) / (la * lb))
-    if abs(sine) < 0.15 { return 0 }
-    return sine < 0 ? 1 : -1
-}

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct StreamSettingsView: View {
+    @Binding var swapSides: Bool
     @Binding var enabled: Bool
     @Binding var transportRaw: String
     @Binding var host: String
@@ -14,6 +15,12 @@ struct StreamSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Toggle("左右の表示を入れ替える", isOn: $swapSides)
+                } footer: {
+                    Text("左手と右手が逆に表示されるときはオンにしてください。")
+                }
+
                 Section {
                     Toggle("PCへ送信する", isOn: $enabled)
                     Picker("つなぎ方", selection: $transportRaw) {
