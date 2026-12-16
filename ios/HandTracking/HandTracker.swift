@@ -132,13 +132,14 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
                     guard let p = all[name], p.confidence > 0.3 else { return nil }
                     return CGPoint(x: p.location.x, y: 1 - p.location.y) // Vision is bottom-left origin
                 }
-                // Vision judges left/right from the picture it is given. The front camera picture is
-                // mirrored (like a mirror), which makes a left hand look like a right hand, so swap it back.
+                // Vision names the hand as if the picture were a selfie (mirrored), like MediaPipe does.
+                // Tested on device: with the unmirrored back camera a left hand came back as .right.
+                // So Vision's answer holds for the mirrored front camera and is swapped for the back camera.
                 var vote = 0.0
                 if #available(iOS 15.0, *) {
                     switch obs.chirality {
-                    case .left: vote = mirrored ? -1 : 1
-                    case .right: vote = mirrored ? 1 : -1
+                    case .left: vote = mirrored ? 1 : -1
+                    case .right: vote = mirrored ? -1 : 1
                     default: vote = 0
                     }
                 }
