@@ -1,6 +1,6 @@
 name: HandTracking
 options:
-  bundleIdPrefix: com.example
+  bundleIdPrefix: local.hand
   deploymentTarget:
     iOS: "16.0"
 targets:
@@ -10,7 +10,9 @@ targets:
     sources: [HandTracking]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.handtracking
+        PRODUCT_BUNDLE_IDENTIFIER: local.hand.tracking
+        DEVELOPMENT_TEAM: 8C2S5GYYQZ
+        CODE_SIGN_STYLE: Automatic
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: YES

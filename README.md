@@ -21,7 +21,7 @@
 
 1. Mac に Xcode と [XcodeGen](https://github.com/yonaskolb/XcodeGen) を入れる（`brew install xcodegen`）
 2. `cd ios && xcodegen generate` で `HandTracking.xcodeproj` を作る
-3. Xcode で開き、Signing & Capabilities で自分の Apple ID のチームを選ぶ（`PRODUCT_BUNDLE_IDENTIFIER` は自分用に変更）
+3. Xcode で開き、Signing & Capabilities で自分の Apple ID のチームを選ぶ（現在はチーム 8C2S5GYYQZ・バンドルID `local.hand.tracking` に設定済み）
 4. iPhone をケーブルでつなぎ、実行する
 
 TestFlight で配布する場合は Apple Developer Program（有料）への登録が必要です。
