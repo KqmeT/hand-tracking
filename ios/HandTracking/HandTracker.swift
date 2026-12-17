@@ -1,5 +1,5 @@
 import AVFoundation
-import Vision
+import MediaPipeTasksVision
 import SwiftUI
 
 /// One detected hand: 21 points in normalized image coordinates (origin top-left, 0...1).
@@ -9,16 +9,7 @@ struct TrackedHand: Identifiable {
     let isLeft: Bool?
 }
 
-/// Joint order matches MediaPipe's 21 hand landmarks (wrist, then thumb → little finger, base → tip).
-let handJoints: [VNHumanHandPoseObservation.JointName] = [
-    .wrist,
-    .thumbCMC, .thumbMP, .thumbIP, .thumbTip,
-    .indexMCP, .indexPIP, .indexDIP, .indexTip,
-    .middleMCP, .middlePIP, .middleDIP, .middleTip,
-    .ringMCP, .ringPIP, .ringDIP, .ringTip,
-    .littleMCP, .littlePIP, .littleDIP, .littleTip,
-]
-
+/// Point order is MediaPipe's 21 hand landmarks (wrist, then thumb → little finger, base → tip).
 let handConnections: [(Int, Int)] = [
     (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9), (9, 10), (10, 11), (11, 12),
     (9, 13), (13, 14), (14, 15), (15, 16), (13, 17), (0, 17), (17, 18), (18, 19), (19, 20),
@@ -35,11 +26,20 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
     private let sessionQueue = DispatchQueue(label: "camera.session")
     private let videoQueue = DispatchQueue(label: "camera.video")
     private let output = AVCaptureVideoDataOutput()
-    private let request: VNDetectHumanHandPoseRequest = {
-        let r = VNDetectHumanHandPoseRequest()
-        r.maximumHandCount = 2
-        return r
+    /// The same MediaPipe hand model the browser version uses. Its left/right answer is much more
+    /// reliable than Apple Vision's, whichever side of the hand faces the camera.
+    private let landmarker: HandLandmarker? = {
+        guard let path = Bundle.main.path(forResource: "hand_landmarker", ofType: "task") else { return nil }
+        let o = HandLandmarkerOptions()
+        o.baseOptions.modelAssetPath = path
+        o.runningMode = .video
+        o.numHands = 2
+        o.minHandDetectionConfidence = 0.5
+        o.minHandPresenceConfidence = 0.5
+        o.minTrackingConfidence = 0.5
+        return try? HandLandmarker(options: o)
     }()
+    private var lastTimestamp = 0
     private let streamer = HandStreamer()
     private var streamMode: StreamMode = .osc
     private var streaming = false
@@ -107,7 +107,7 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
             self.session.addInput(input)
             if !self.session.outputs.contains(self.output), self.session.canAddOutput(self.output) {
                 self.output.alwaysDiscardsLateVideoFrames = true
-                self.output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
+                self.output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
                 self.output.setSampleBufferDelegate(self, queue: self.videoQueue)
                 self.session.addOutput(self.output)
             }
@@ -126,52 +126,43 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let size = CGSize(width: CVPixelBufferGetWidth(pixelBuffer), height: CVPixelBufferGetHeight(pixelBuffer))
-        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
+        guard let landmarker, let image = try? MPImage(pixelBuffer: pixelBuffer) else { return }
         var found: [TrackedHand] = []
         var current: [(id: Int, wrist: CGPoint, score: Double)] = []
         var used = Set<Int>()
-        do {
-            try handler.perform([request])
-            for obs in request.results ?? [] {
-                let all = try obs.recognizedPoints(.all)
-                let pts: [CGPoint?] = handJoints.map { name in
-                    guard let p = all[name], p.confidence > 0.3 else { return nil }
-                    return CGPoint(x: p.location.x, y: 1 - p.location.y) // Vision is bottom-left origin
-                }
-                // Vision's chirality does not depend on whether the palm or the back faces the camera.
-                // Checked on device by the user: with the mirrored front camera Vision's answer is swapped,
-                // with the back camera it is right as given. `swapSides` lets the user flip it if needed.
-                var vote = 0.0
-                if #available(iOS 15.0, *) {
-                    switch obs.chirality {
-                    case .left: vote = mirrored ? -1 : 1
-                    case .right: vote = mirrored ? 1 : -1
-                    default: vote = 0
-                    }
-                }
-                if swapSides { vote = -vote }
-                let wrist = pts[0] ?? pts.compactMap { $0 }.first ?? .zero
-                // Follow the same hand from frame to frame and average its votes, so one bad frame
-                // does not flip the label.
-                let match = previous
-                    .filter { !used.contains($0.id) }
-                    .min { hypot($0.wrist.x - wrist.x, $0.wrist.y - wrist.y) < hypot($1.wrist.x - wrist.x, $1.wrist.y - wrist.y) }
-                var id: Int
-                var score: Double
-                if let m = match, hypot(m.wrist.x - wrist.x, m.wrist.y - wrist.y) < 0.25 {
-                    id = m.id
-                    score = m.score * 0.8 + vote * 0.2
-                } else {
-                    id = nextID; nextID += 1
-                    score = vote
-                }
-                used.insert(id)
-                current.append((id, wrist, score))
-                let left: Bool? = abs(score) < 0.05 ? nil : score > 0
-                found.append(TrackedHand(id: id, points: pts, isLeft: left))
+        // MediaPipe wants strictly increasing timestamps in milliseconds.
+        let ts = max(Int(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer)) * 1000), lastTimestamp + 1)
+        lastTimestamp = ts
+        guard let result = try? landmarker.detect(videoFrame: image, timestampInMilliseconds: ts) else { return }
+        for (i, marks) in result.landmarks.enumerated() {
+            let pts: [CGPoint?] = marks.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) }
+            // MediaPipe names the person's own hand for an unmirrored picture (back camera) and the
+            // opposite hand for a mirrored one (front camera frames are mirrored here), so swap then.
+            var vote = 0.0
+            if let cat = result.handedness[safe: i]?.first {
+                let isLeftRaw = cat.categoryName == "Left"
+                vote = (isLeftRaw != mirrored) ? Double(cat.score) : -Double(cat.score)
             }
-        } catch {
-            return
+            if swapSides { vote = -vote }
+            let wrist = pts[0] ?? .zero
+            // Follow the same hand from frame to frame and average its votes, so one bad frame
+            // does not flip the label.
+            let match = previous
+                .filter { !used.contains($0.id) }
+                .min { hypot($0.wrist.x - wrist.x, $0.wrist.y - wrist.y) < hypot($1.wrist.x - wrist.x, $1.wrist.y - wrist.y) }
+            var id: Int
+            var score: Double
+            if let m = match, hypot(m.wrist.x - wrist.x, m.wrist.y - wrist.y) < 0.25 {
+                id = m.id
+                score = m.score * 0.7 + vote * 0.3
+            } else {
+                id = nextID; nextID += 1
+                score = vote
+            }
+            used.insert(id)
+            current.append((id, wrist, score))
+            let left: Bool? = abs(score) < 0.05 ? nil : score > 0
+            found.append(TrackedHand(id: id, points: pts, isLeft: left))
         }
         // Two hands can't both be the same side: if they agree, trust the more certain one.
         if found.count == 2, let a = found[0].isLeft, a == found[1].isLeft {
@@ -196,3 +187,7 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
     }
 }
 
+
+private extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
