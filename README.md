@@ -38,12 +38,12 @@ iPhone から届いた手のデータを受け取り、SteamVR（Virtual Motion 
 - UE: 届いた OSC をそのまま 9000 番へ転送
 - 設定は自動で保存されます（Windows: `%APPDATA%\HandLink`、Mac: `~/Library/Application Support/HandLink`）
 
-### ダウンロード
+### インストール
 
-GitHub の Actions →「HandLink desktop app」→ 最新の実行 → Artifacts から取れます（`desktop-v0.1.0` のようなタグを付けると Releases にも載ります）。
+GitHub の Actions →「HandLink desktop app」→ 最新の実行 → Artifacts からインストーラーを取れます（`desktop-v0.2.0` のようなタグを付けると Releases にも載ります）。
 
-- Windows: `HandLink-Windows.zip` の `HandLink.exe`。初回は SmartScreen が出るので「詳細情報」→「実行」
-- Mac: `HandLink-Mac-AppleSilicon.zip`（M1 以降）か `HandLink-Mac-Intel.zip`。署名していないので、初回は HandLink.app を右クリック →「開く」
+- **Windows**: `HandLink-Setup-Windows.exe` をダブルクリック → 画面の指示どおり進めるとインストールされ、スタートメニュー（とデスクトップ）に HandLink ができます。管理者権限は不要です。署名していないので、初回は SmartScreen の「詳細情報」→「実行」を押してください。アンインストールは「設定 → アプリ」から。
+- **Mac**: `HandLink-Setup-Mac-AppleSilicon.pkg`（M1 以降）か `HandLink-Setup-Mac-Intel.pkg` をダブルクリック → インストーラーが開き「アプリケーション」に HandLink が入ります。署名していないので、初回に「開けません」と出たら「システム設定 → プライバシーとセキュリティ」の下の方にある「このまま開く」を押してから、もう一度ダブルクリックしてください。
 
 Python で直接動かす場合: `python pc/hand_link.py`（標準ライブラリだけで動きます。Linux では `python3-tk` が必要）
 
