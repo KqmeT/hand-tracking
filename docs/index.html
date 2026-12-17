@@ -42,6 +42,8 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 #msg{font-size:14px;color:var(--mute);margin:0}
 #msg.err{color:var(--b)}
 small{color:var(--mute);font-size:13px}
+.swap{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;color:var(--mute)}
+.swap input{width:22px;height:22px;accent-color:var(--a)}
 </style>
 </head>
 <body>
@@ -66,6 +68,7 @@ small{color:var(--mute);font-size:13px}
     <button id="flip" disabled>カメラ切替</button>
     <label class="btn" id="pick">写真・動画で試す<input id="file" type="file" accept="image/*,video/*"></label>
   </div>
+  <label class="swap"><input type="checkbox" id="swap"> 左右の表示を入れ替える</label>
   <p id="msg"></p>
   <small>試作版 · MediaPipe Hand Landmarker を使用</small>
 </main>
@@ -75,9 +78,13 @@ const $ = id => document.getElementById(id);
 const v = $('v'), im = $('im'), cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
 const st = $('st'), msg = $('msg'), intro = $('intro'), handsEl = $('hands');
 const COLORS = ['#2ef2c4', '#ff5c8a'];
-// MediaPipe names the hand as if the picture were mirrored (selfie). We feed it the camera picture
-// unflipped, so its 'Left' is really the person's right hand and vice versa.
-const LABEL = {Left: '右手', Right: '左手'};
+// MediaPipe names the person's own hand when it is given the camera picture unflipped, which is what
+// we feed it for both cameras (the front camera is mirrored only on screen, by CSS).
+// Checked on a phone: back camera, right hand → 'Right'. The swap box is a manual override.
+const LABEL = {Left: '左手', Right: '右手'};
+const SIDE_COLOR = {'左手': '#2ef2c4', '右手': '#ff5c8a'};
+let swap = false;
+try { swap = localStorage.getItem('swapSides') === '1'; } catch (e) {}
 const CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
 const TIPS = new Set([4,8,12,16,20]);
 let lm = null, mode = null, facing = 'user', stream = null, raf = 0, lastT = -1, fps = 0, fpsT = 0, frames = 0;
@@ -112,7 +119,9 @@ function draw(res, w, h) {
   const tags = [];
   (res.landmarks || []).forEach((pts, i) => {
     const hd = res.handedness?.[i]?.[0];
-    const c = COLORS[i % 2];
+    let name = hd ? (LABEL[hd.categoryName] || hd.categoryName) : '手';
+    if (swap && name === '左手') name = '右手'; else if (swap && name === '右手') name = '左手';
+    const c = SIDE_COLOR[name] || '#ffffff';
     ctx.lineWidth = 4 * s; ctx.strokeStyle = c; ctx.lineCap = 'round';
     ctx.beginPath();
     for (const [a, b] of CONN) { ctx.moveTo(pts[a].x * w, pts[a].y * h); ctx.lineTo(pts[b].x * w, pts[b].y * h); }
@@ -122,7 +131,6 @@ function draw(res, w, h) {
       ctx.arc(p.x * w, p.y * h, (TIPS.has(k) ? 7 : 4.5) * s, 0, 7);
       ctx.fillStyle = TIPS.has(k) ? '#fff' : c; ctx.fill();
     });
-    const name = hd ? (LABEL[hd.categoryName] || hd.categoryName) : '手';
     tags.push(`<span class="tag"><i style="background:${c}"></i>${name} ${hd ? Math.round(hd.score * 100) + '%' : ''}</span>`);
   });
   handsEl.innerHTML = tags.join('') || '<span class="tag">手が見つかりません</span>';
@@ -174,6 +182,8 @@ $('start').onclick = () => {
   if (mode === 'cam') { stopAll(); $('start').textContent = 'カメラを開始'; $('flip').disabled = true; st.textContent = '停止中'; return; }
   startCam();
 };
+$('swap').checked = swap;
+$('swap').onchange = e => { swap = e.target.checked; try { localStorage.setItem('swapSides', swap ? '1' : '0'); } catch (err) {} };
 $('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCam(); };
 
 $('file').onchange = async e => {
