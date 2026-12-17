@@ -43,36 +43,33 @@ jobs:
           path: Output/HandLink-Setup-Windows.exe
 
   mac:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest    # Apple シリコン (M1 以降)
-            name: HandLink-Setup-Mac-AppleSilicon
-          - os: macos-15-intel  # Intel
-            name: HandLink-Setup-Mac-Intel
-    runs-on: ${{ matrix.os }}
+    # python.org の universal2 版 Python で作るので、1つの .pkg が M1 以降の Mac と Intel の Mac の両方で動く
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install pyinstaller==6.11.1
+      - name: Install Python (universal2)
+        run: |
+          curl -fsSL -o python.pkg https://www.python.org/ftp/python/3.12.10/python-3.12.10-macos11.pkg
+          sudo installer -pkg python.pkg -target /
+          PY=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12
+          $PY -m venv venv
+          venv/bin/pip install pyinstaller==6.11.1
       - name: Check
-        run: python -c "import sys; sys.path.insert(0, 'pc'); import handlink_core, hand_link; print('ok')"
+        run: venv/bin/python -c "import sys; sys.path.insert(0, 'pc'); import handlink_core, hand_link; print('ok')"
       - name: Build app
         run: |
-          pyinstaller --noconfirm --windowed --name HandLink --paths pc \
-            --osx-bundle-identifier local.hand.link pc/hand_link.py
+          venv/bin/pyinstaller --noconfirm --windowed --name HandLink --paths pc \
+            --target-arch universal2 --osx-bundle-identifier local.hand.link pc/hand_link.py
           plutil -replace CFBundleShortVersionString -string "$APP_VERSION" dist/HandLink.app/Contents/Info.plist
           codesign --force --deep --sign - dist/HandLink.app
+          lipo -archs dist/HandLink.app/Contents/MacOS/HandLink
       - name: Build installer (.pkg)
-        run: bash pc/installer/mac/build_pkg.sh "$APP_VERSION" "${{ matrix.name }}.pkg"
+        run: bash pc/installer/mac/build_pkg.sh "$APP_VERSION" HandLink-Setup-Mac.pkg
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
-          path: ${{ matrix.name }}.pkg
+          name: HandLink-Setup-Mac
+          path: HandLink-Setup-Mac.pkg
 
   release:
     if: startsWith(github.ref, 'refs/tags/desktop-v')

@@ -23,7 +23,7 @@ cat > "$WORK/distribution.xml" <<XML
   <title>HandLink $VERSION</title>
   <welcome file="welcome.html" mime-type="text/html"/>
   <conclusion file="conclusion.html" mime-type="text/html"/>
-  <options customize="never" require-scripts="false" hostArchitectures="$(uname -m)"/>
+  <options customize="never" require-scripts="false" hostArchitectures="x86_64,arm64"/>
   <domains enable_localSystem="true"/>
   <choices-outline><line choice="default"/></choices-outline>
   <choice id="default" title="HandLink"><pkg-ref id="local.hand.link"/></choice>
