@@ -30,7 +30,7 @@ final class HandTracker: NSObject, ObservableObject, AVCaptureVideoDataOutputSam
     /// reliable than Apple Vision's, whichever side of the hand faces the camera.
     private let landmarker: HandLandmarker? = {
         guard let path = Bundle.main.path(forResource: "hand_landmarker", ofType: "task") else { return nil }
-        let o = HandLandmarkerOptions()
+        var o = HandLandmarkerOptions()
         o.baseOptions.modelAssetPath = path
         o.runningMode = .video
         o.numHands = 2
