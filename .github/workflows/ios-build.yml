@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26  # MediaPipe の Swift パッケージは Xcode 26（Swift 6.2）以上が必要
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
