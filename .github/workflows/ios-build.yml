@@ -22,5 +22,5 @@ jobs:
         run: |
           xcodebuild -project HandTracking.xcodeproj -scheme HandTracking \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build | tail -n 40
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build | tail -n 40  # MediaPipe はシミュレータの x86_64 に非対応
           exit ${PIPESTATUS[0]}
