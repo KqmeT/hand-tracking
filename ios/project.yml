@@ -3,11 +3,18 @@ options:
   bundleIdPrefix: local.hand
   deploymentTarget:
     iOS: "16.0"
+packages:
+  MediaPipeTasks:
+    url: https://github.com/google-ai-edge/mediapipe
+    exactVersion: 1.2.3
 targets:
   HandTracking:
     type: application
     platform: iOS
     sources: [HandTracking]
+    dependencies:
+      - package: MediaPipeTasks
+        product: MediaPipeTasksVision
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.hand.tracking
