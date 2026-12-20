@@ -6,7 +6,7 @@ options:
 packages:
   MediaPipeTasks:
     url: https://github.com/google-ai-edge/mediapipe
-    exactVersion: 1.2.3
+    branch: master  # 公式の手順どおり。バージョン指定だと「unsafe build flags」でビルドできない
 targets:
   HandTracking:
     type: application
